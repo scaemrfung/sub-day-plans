@@ -27,6 +27,81 @@ const kpe=[];
 if(fs.existsSync(SRC+"/pe-playbook/kindergarten-data.js")){ const w={}; new Function("window",fs.readFileSync(SRC+"/pe-playbook/kindergarten-data.js","utf8"))(w);
   const plain=(s)=>String(s||"").replace(/\[\[([^\]]+)\]\]/g,"$1").replace(/<[^>]+>/g,"");
   for(const l of w.K_PE.lessons) kpe.push([l.t,l.eq,l.wu,l.skill,l.game,l.cd,l.cues,l.safe||"",l.m].map(plain)); }
+// weekly PE plans (pe-playbook/weekly-plans-data.js and weekly-plans.html): no-PE weeks
+// (concert practice) and day-by-day titles, so auto-fill can follow the weekly plans
+// even when the PE school-year calendar has not been updated yet.
+function strip(s){
+  return String(s||"").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&nbsp;/g," ").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim();
+}
+function findLesson(title){
+  const want=strip(title).toLowerCase().replace(/[’‘]/g,"'");
+  if(!want) return null;
+  for(const mo of PE.months){
+    for(const L of mo.lessons){
+      const t=SYP.fill(String(L.title||"")).replace(/<[^>]+>/g,"").toLowerCase().replace(/[’‘]/g,"'");
+      if(t && (t===want || want.indexOf(t)===0)) return {month:mo.name,w:L.w,c:L.c,title:L.title};
+    }
+  }
+  return null;
+}
+function parseDays(html, week){
+  const block=(html.match(new RegExp('<details class="wk-plan" id="week-'+week+'"[\\s\\S]*?</details>'))||[])[0];
+  if(!block) return {};
+  const days={}, MON={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,June:5,Jul:6,July:6,Aug:7,Sep:8,Sept:8,Oct:9,Nov:10,Dec:11};
+  const year=+week.slice(0,4);
+  const parts=block.split(/(?=<h3>Day )/).slice(1);
+  for(const part of parts){
+    const hm=part.match(/<h3>Day \d+ · ([A-Za-z]{3}) ([A-Za-z]+) (\d+) · (.*?)<\/h3>/);
+    if(!hm) continue;
+    const mon=MON[hm[2]]; if(mon==null) continue;
+    let y=year;
+    const wkMon=+week.slice(5,7)-1;
+    if(wkMon===11 && mon===0) y=year+1;
+    if(wkMon===0 && mon===11) y=year-1;
+    const iso=y+"-"+String(mon+1).padStart(2,"0")+"-"+String(+hm[3]).padStart(2,"0");
+    const heading=strip(hm[4]);
+    const day={title:heading};
+    const href=(part.match(/href="(month-[a-z]+\.html#[^"]+)"/)||[])[1];
+    if(href) day.href=href;
+    const titleKey=(heading.match(/^(.+?)(?:\s*\((?:W\d+|early)[^)]*\))?$/)||[,heading])[1].trim();
+    const found=findLesson(titleKey);
+    if(found){ day.month=found.month; day.w=found.w; day.c=found.c; }
+    else {
+      day.special=true;
+      const purpose=strip((part.match(/<p class="wk-purpose">([\s\S]*?)<\/p>/)||[])[1]||"");
+      const equip=strip((part.match(/<p class="wk-line"><strong>Equipment:<\/strong>\s*([\s\S]*?)<\/p>/)||[])[1]||"");
+      const bands=strip((part.match(/<ul class="wk-bands">([\s\S]*?)<\/ul>/)||[])[1]||"");
+      const game=(part.match(/<span class="wk-slot">Game<\/span><\/div>\s*<p[\s\S]*?<\/p>[\s\S]*?href="((?:new-games|games)\.html#[^"]+)"/)||part.match(/href="((?:new-games|games)\.html#[^"]+)"/)||[])[1];
+      if(purpose) day.purpose=purpose;
+      if(equip) day.equipment=equip;
+      if(bands) day.bands=bands;
+      if(game) day.gameUrl=game;
+      if(/early dismissal|25-minute|25 min/i.test(part) || /early dismissal|25-minute|25 min/i.test(heading)) day.earlyDismissal=true;
+    }
+    days[iso]=day;
+  }
+  return days;
+}
+const weeklyPlans={};
+if(fs.existsSync(SRC+"/pe-playbook/weekly-plans-data.js")){
+  const w={}; new Function("window",fs.readFileSync(SRC+"/pe-playbook/weekly-plans-data.js","utf8"))(w);
+  const html=fs.existsSync(SRC+"/pe-playbook/weekly-plans.html")?fs.readFileSync(SRC+"/pe-playbook/weekly-plans.html","utf8"):"";
+  for(const p of (w.WEEKLY_PLANS||[])){
+    const rec={title:p.title||"",theme:p.theme||"",note:p.note||"",file:p.file||"",noPe:!p.file && /no PE/i.test(p.note||"")};
+    const days=parseDays(html, p.week);
+    if(Object.keys(days).length) rec.days=days;
+    // Keep only weeks the weekly plans moved away from the PE school-year calendar
+    // (a no-PE week, or a week teaching another lesson set), so every other week
+    // keeps auto-filling from the calendar exactly as before.
+    let differs=rec.noPe;
+    for(const iso in (rec.days||{})){
+      const dd=rec.days[iso], pw=SYP.peWeek(iso);
+      if(dd.special||!pw||!pw.month||!pw.days||pw.days.indexOf(iso)<0) continue;
+      if(dd.month!==pw.planMonth||dd.w!==pw.planW) differs=true;
+    }
+    if(differs) weeklyPlans[p.week]=rec;
+  }
+}
 // Grade 4 Tech (optional): titles, windows and sub notes from Grade4-Tech/content/lessons.py
 const {execFileSync}=require("child_process");
 let g4tech={};
@@ -47,8 +122,8 @@ if(fs.existsSync(kssdir+"/index.html")&&fs.existsSync("tools/extract-kss.py")){
   const prev2={}; new Function("window",fs.readFileSync("lesson-catalog.js","utf8"))(prev2);
   if(prev2.LESSON_CATALOG&&prev2.LESSON_CATALOG.kss) kss=prev2.LESSON_CATALOG.kss;
 }
-const out={generated:new Date().toISOString().slice(0,10),health,music,pe,kpe,g4tech,kss};
-console.log("kpe",kpe.length,Object.keys(health).length,Object.keys(music).length,Object.values(music).filter(x=>x.c).length,"g4tech",Object.keys(g4tech).length,"kss",Object.keys(kss).length);
+const out={generated:new Date().toISOString().slice(0,10),health,music,pe,kpe,g4tech,kss,weeklyPlans};
+console.log("kpe",kpe.length,Object.keys(health).length,Object.keys(music).length,Object.values(music).filter(x=>x.c).length,"g4tech",Object.keys(g4tech).length,"kss",Object.keys(kss).length,"weeklyPlans",Object.keys(weeklyPlans).length);
 const js="/* Lesson titles for auto-fill, copied from the lesson sites (Grade 5 Health, Grade 1 Music, PE Playbook, Grade 4 Tech, Kindergarten Social Studies).\n   Regenerate after big lesson changes (see README). */\nwindow.LESSON_CATALOG = "+JSON.stringify(out)+";\n";
 fs.writeFileSync("lesson-catalog.js",js);
 console.log(js.length);

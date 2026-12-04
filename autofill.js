@@ -92,6 +92,11 @@
     d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
     return d.toISOString().slice(0, 10);
   }
+  /* PE weekly plans (PE Playbook weekly-plans.html, copied into lesson-catalog.js): only weeks the
+     plans moved away from the PE calendar are listed, e.g. a Christmas Concert practice week with no PE,
+     or a set taught a week later. Those weeks follow the weekly plan; every other week uses the calendar. */
+  var WP_URL = BASE + "/pe-playbook/weekly-plans.html#week-";
+  function wpOf(date) { var W = CAT().weeklyPlans || {}, k = weekMonday(date); return W[k] ? { key: k, plan: W[k] } : null; }
   function techLessonNum(iso) {
     if (!iso) return 0;
     iso = weekMonday(iso);
@@ -135,6 +140,8 @@
     if (!src || !date || !S || S.closedReason(date)) return null;
     var st = S.status(date), week = st.week;
     if (!week) return null;
+    var wp = src === "pe" ? wpOf(date) : null;
+    if (wp && wp.plan.noPe) return { src: "pe", noPe: true, wpKey: wp.key, wpTitle: wp.plan.title, wpNote: wp.plan.note, weekNote: short(week), range: week.range };
     if (src === "pe" && isK(b.cls)) {
       var kw = kWeeks(), ki = -1;
       for (var q = 0; q < kw.length; q++) if (kw[q].days.indexOf(date) >= 0) { ki = q; break; }
@@ -144,6 +151,15 @@
         return { src: "pe", k: true, kn: ki + 1, weekNote: short(week), range: week.range, withCls: wr ? b.with : "", withRef: wr };
       }
       /* start-up week or the 1-day last week: no Kindergarten lesson, so the regular PE plan below fills it */
+    }
+    if (src === "pe" && wp && wp.plan.days && wp.plan.days[date]) {
+      var wd2 = wp.plan.days[date], hm = /#w(\d+)-c\d+/.exec(wd2.href || ""), wn = (/Week (\d+)/.exec(wp.plan.title || "") || [])[1];
+      var nm = (wp.plan.theme ? wp.plan.theme + " " : "") + (wn ? "Week " + wn : "");
+      var base = { src: "pe", wpKey: wp.key, wpTitle: wp.plan.title, name: nm, weekNote: short(week), range: week.range, of: 4, planNote: "" };
+      if (wd2.special) { base.wpDay = wd2; base.special = true; return base; }
+      base.month = wd2.month; base.w = wd2.w; base.c = wd2.c; base.n = wd2.c;
+      if (hm) { base.calMonth = wd2.month; base.calW = +hm[1]; }
+      return base;
     }
     if (src === "pe") {
       var p = PEY().peWeek(date);
@@ -233,10 +249,24 @@
     };
   }
   function peContent(ref, b) {
+    if (ref.noPe) {
+      return { lesson: "Christmas Concert practice week – no PE",
+        materials: "None.",
+        instructions: (ref.wpNote || "This week is Christmas Concert practice week. There is no PE this week.") + (ref.range ? " (" + ref.range + ")" : ""),
+        links: [{ label: "PE Playbook · Weekly plan: " + (ref.wpTitle || "Christmas Concert practice week"), url: WP_URL + ref.wpKey }] };
+    }
+    if (ref.special) {
+      var D = ref.wpDay || {}, wl = { label: "PE Playbook · Weekly plan: " + ref.wpTitle, url: WP_URL + ref.wpKey };
+      var gl = D.gameUrl ? [{ label: "PE Playbook · " + D.title, url: BASE + "/pe-playbook/" + D.gameUrl }] : [];
+      return { lesson: "PE · " + (ref.name ? ref.name + " · " : "") + D.title + (D.earlyDismissal ? " (early dismissal)" : ""),
+        materials: D.equipment || "See the weekly plan.",
+        instructions: (D.purpose ? D.purpose + " " : "") + (D.bands ? "This week: " + D.bands + " " : "") + "Follow the day's plan on the PE Playbook weekly plan." + (ref.weekNote ? " " + ref.weekNote + "." : ""),
+        links: gl.concat([wl]) };
+    }
     if (ref.k) return kBlockContent(ref, b);
     var M = CAT().pe[ref.month] || { w: {} };
     var at = ref.startup ? { month: ref.calMonth, hash: "#week-" + ref.calW, tag: ref.calMonth + " W" + ref.calW } : peWhere(ref);
-    var url = BASE + "/pe-playbook/month-" + at.month.toLowerCase() + ".html" + at.hash;
+    var url = BASE + "/pe-playbook/month-" + at.month.toLowerCase() + ".html" + (ref.wpKey && ref.calW ? "#w" + ref.calW + "-c" + ref.c : at.hash);
     var link = { label: "PE Playbook · " + at.tag, url: url };
     if (ref.startup || !ref.w) {
       return { lesson: "PE · " + (ref.name ? ref.name + " · " : "") + "Start-up week: gym routines, signals and name games",
@@ -254,7 +284,7 @@
       materials: "Equipment is listed on the lesson card (PE Playbook month page).",
       instructions: "Warm-up: " + L[2] + " Skill: " + L[3] + " Game: " + L[4] + " Cool-down: " + L[5] + (ver ? " " + ver : "") +
         (ref.planNote ? " Note: " + ref.planNote + "." : "") + (ref.weekNote ? " " + ref.weekNote + "." : ""),
-      links: [link]
+      links: ref.wpKey ? [link, { label: "PE Playbook · Weekly plan: " + ref.wpTitle, url: WP_URL + ref.wpKey }] : [link]
     };
   }
   function techContent(ref) {
@@ -310,6 +340,8 @@
   }
   function refLabel(ref) {
     if (!ref) return "";
+    if (ref.src === "pe" && ref.noPe) return "Christmas Concert practice week – no PE";
+    if (ref.src === "pe" && ref.special) return (ref.name ? ref.name + " · " : "") + (ref.wpDay && ref.wpDay.title || "");
     if (ref.src === "pe" && ref.k) return "Kindergarten PE · Lesson " + ref.kn + (ref.withRef ? " · " + ref.withCls + ": " + refLabel(ref.withRef) : "");
     if (ref.src === "pe") return peName(ref) + (ref.startup ? "" : " · Class " + ref.c);
     if (ref.src === "tech") {
@@ -397,7 +429,10 @@
     if (st.kind === "lesson") parts.push("Music & Health: Week " + st.lesson);
     else if (st.kind === "catchup") parts.push("Music & Health: catch-up week (no new lesson)");
     else if (st.kind === "yearend") parts.push("Last day of school");
-    if (p && p.month) parts.push("PE: " + peName({ month: p.planMonth, w: p.planW, calMonth: p.month, calW: p.w, startup: !!p.startup, name: p.name || "" }));
+    var wps = wpOf(date);
+    if (wps && wps.plan.noPe) parts.push("PE: Christmas Concert practice week – no PE");
+    else if (wps && wps.plan.days) parts.push("PE: " + wps.plan.title.replace(/^.*? · /, "") + " (weekly plan)");
+    else if (p && p.month) parts.push("PE: " + peName({ month: p.planMonth, w: p.planW, calMonth: p.month, calW: p.w, startup: !!p.startup, name: p.name || "" }));
     var tn = techLessonNum(date), TL = (CAT().g4tech || {})[tn];
     if (tn && TL) parts.push("Grade 4 Tech: Lesson " + tn + (TL.title ? " — " + TL.title : ""));
     var ks = kssOf(date);
