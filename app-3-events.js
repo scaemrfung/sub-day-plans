@@ -12,6 +12,11 @@ function bindEditor() {
     if (!btn) return;
     selectDay(btn.getAttribute("data-daykey"));
   });
+  $("#partPicker").addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-part]");
+    if (!btn) return;
+    setPart(btn.getAttribute("data-part"));
+  });
   $("#dateInput").addEventListener("change", function () {
     var v = this.value;
     if (!v) { selectDay(currentDay); return; }
@@ -102,8 +107,8 @@ function bindEditor() {
   });
 
   $("#btnPrint").addEventListener("click", function () { savePlanNow(); renderPrint(); window.print(); });
-  $("#btnPdf").addEventListener("click", function () { savePlanNow(); exportFile("pdf", currentDay, dayBlocks(currentDay), plan); });
-  $("#btnDocx").addEventListener("click", function () { savePlanNow(); exportFile("docx", currentDay, dayBlocks(currentDay), plan); });
+  $("#btnPdf").addEventListener("click", function () { savePlanNow(); exportFile("pdf", currentDay, visibleBlocks(currentDay), plan, currentPart); });
+  $("#btnDocx").addEventListener("click", function () { savePlanNow(); exportFile("docx", currentDay, visibleBlocks(currentDay), plan, currentPart); });
   $("#btnShare").addEventListener("click", openShare);
   $("#copyFrom").addEventListener("change", function () {
     var from = this.value; this.value = "";

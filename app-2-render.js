@@ -69,19 +69,38 @@ function renderCalendar() {
 }
 
 /* ---------- rendering the editor ---------- */
+function renderPartPicker() {
+  var box = $("#partPicker"); if (!box) return;
+  box.innerHTML = PART_KEYS.map(function (k) {
+    return '<button type="button" role="radio" aria-checked="' + (k === currentPart) + '" data-part="' + k + '">' + PART_LABEL[k] + "</button>";
+  }).join("");
+}
+
 function renderAll() {
   renderDayPicker();
+  renderPartPicker();
   renderCalendar();
-  $("#dayHeading").textContent = currentDate ? DAY_LONG[currentDay] + " · " + fmtDate(currentDate).replace(/^\w+, /, "") : DAY_LONG[currentDay] + " template (no date)";
+  var head = currentDate ? DAY_LONG[currentDay] + " · " + fmtDate(currentDate).replace(/^\w+, /, "") : DAY_LONG[currentDay] + " template (no date)";
+  if (currentPart === "am" || currentPart === "pm") head += " – " + PART_SHORT[currentPart];
+  $("#dayHeading").textContent = head;
   var sum = currentDate && AF ? AF.daySummary(currentDate) : "";
   $("#daySummary").innerHTML = currentDate
     ? (currentDay === "wed" ? '<span class="badge short-badge">Short day · early dismissal</span> ' : "") + esc(sum) +
       '<span class="day-summary-note">Music, Health, PE, Grade 4 Tech and Kindergarten Social Studies blocks are filled in from the lesson sites for this date. Edit anything; your changes are saved for this date only.</span>'
     : "Weekday template: plans without a date. A new date starts from its weekday template, then Music, Health, PE, Grade 4 Tech and Kindergarten Social Studies fill in by themselves. Pick a date above to plan a real day.";
   $("#dateInput").value = currentDate || "";
-  $("#dateHint").textContent = currentDate ? "Prints as " + fmtDate(currentDate) + "." : "No date picked: editing the " + DAY_LONG[currentDay] + " template.";
+  $("#dateHint").textContent = currentDate
+    ? "Prints as " + planTitle(currentDay, currentDate, currentPart) + "."
+    : "No date picked: editing the " + DAY_LONG[currentDay] + " template" + (currentPart !== "whole" ? " (" + PART_LABEL[currentPart] + ")" : "") + ".";
   if (startNote) { $("#dateHint").textContent = startNote + " " + $("#dateHint").textContent; startNote = ""; }
   $("#btnResetAll").hidden = !currentDate;
+  var noteEl = $("#blocksNote");
+  if (noteEl) {
+    var note = "Classes get a full plan. Prep, recess and lunch get one short note (use it for duties).";
+    if (currentPart === "am") note += " Showing the morning only — everything before lunch.";
+    if (currentPart === "pm") note += " Showing the afternoon only — lunch onward.";
+    noteEl.textContent = note;
+  }
   $all("[data-day]").forEach(function (el) { el.value = plan[el.getAttribute("data-day")] || ""; });
   renderBlocks();
   renderPrint();
@@ -94,12 +113,14 @@ function siteOptions(selected) {
 }
 
 function renderBlocks() {
-  var blocks = dayBlocks(currentDay);
-  if (!blocks.length) {
+  var all = dayBlocks(currentDay);
+  if (!all.length) {
     $("#blocks").innerHTML = '<div class="card">No blocks for this day yet. Add some in <a href="#schedule">Weekly schedule</a>.</div>';
     return;
   }
-  $("#blocks").innerHTML = blocks.map(function (b, i) {
+  var lunch = lunchStartMinutes(all);
+  var html = all.map(function (b, i) {
+    if (currentPart !== "whole" && blockPart(b, lunch) !== currentPart) return "";
     var bp = blockPlan(plan, b);
     var subj = esc(b.subject || "");
     var side = '<div class="block-side"><div class="block-time">' + esc(b.start) + "–" + esc(b.end) + "</div>" +
@@ -152,6 +173,7 @@ function renderBlocks() {
       '<label class="field full"><span>Notes</span><textarea data-bf="notes" rows="2" placeholder="Anything else: early finishers, who helps, what to skip.">' + esc(bp.notes) + "</textarea></label>" +
       "</div></div>";
   }).join("");
+  $("#blocks").innerHTML = html || '<div class="card">No blocks in this part of the day. Choose Whole day, or add blocks in <a href="#schedule">Weekly schedule</a>.</div>';
 }
 
 function currentBlock(el) {

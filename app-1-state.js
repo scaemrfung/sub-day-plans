@@ -250,3 +250,66 @@ function dayBlocks(day) {
     return out;
   });
 }
+
+/* AM/PM split: lunch in schedule.js starts the afternoon, including Wednesday.
+   AM is everything before lunch; PM is lunch onward (lunch itself and any lunch duty are PM). */
+var PART_KEYS = ["whole", "am", "pm"];
+var PART_LABEL = { whole: "Whole day", am: "AM only", pm: "PM only" };
+var PART_SHORT = { whole: "", am: "AM", pm: "PM" };
+var currentPart = lsGet("lastPart", "whole");
+if (PART_KEYS.indexOf(currentPart) < 0) currentPart = "whole";
+function timeMinutes(t) {
+  var m = String(t || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  var h = +m[1], min = +m[2];
+  if (h >= 1 && h <= 7) h += 12;
+  return h * 60 + min;
+}
+function lunchStartMinutes(blocks) {
+  var i, b, start, m;
+  blocks = blocks || [];
+  for (i = 0; i < blocks.length; i++) {
+    b = blocks[i];
+    if (String(b.subject || "").toLowerCase() === "lunch") {
+      m = timeMinutes(b.start);
+      if (m != null) return m;
+    }
+  }
+  for (i = 0; i < blocks.length; i++) {
+    b = blocks[i];
+    if (b.type === "break") {
+      start = timeMinutes(b.start);
+      if (start != null && start >= 11 * 60 && start < 12 * 60 + 30) return start;
+    }
+  }
+  return 11 * 60 + 37;
+}
+function blockPart(b, lunchMin) {
+  var start = timeMinutes(b && b.start);
+  if (start == null) return "am";
+  return start < lunchMin ? "am" : "pm";
+}
+function visibleBlocks(day, part) {
+  var all = dayBlocks(day);
+  var p = part || currentPart;
+  if (p === "whole") return all.slice();
+  var lunch = lunchStartMinutes(all);
+  return all.filter(function (b) { return blockPart(b, lunch) === p; });
+}
+function planTitle(day, date, part) {
+  var base, d;
+  if (date) {
+    d = new Date(date + "T12:00:00");
+    base = isNaN(d) ? date : d.toLocaleDateString("en-CA", { weekday: "long", month: "short", day: "numeric" });
+  } else {
+    base = DAY_LONG[day] || "Sub plan";
+  }
+  if (part === "am" || part === "pm") return base + " – " + PART_SHORT[part];
+  return base;
+}
+function setPart(part) {
+  if (PART_KEYS.indexOf(part) < 0) part = "whole";
+  currentPart = part;
+  lsSet("lastPart", part);
+  renderAll();
+}

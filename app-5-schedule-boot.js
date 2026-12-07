@@ -117,10 +117,17 @@ function renderBackups() {
   refreshBackupSelects();
 }
 function refreshBackupSelects() {
-  var opts = schedule.days[currentDay].blocks.map(function (b, i) { return isMinor(b) ? "" : '<option value="' + i + '">' + esc(b.start + " " + classLabel(b) + " " + (b.subject || "")) + "</option>"; }).join("");
+  var all = dayBlocks(currentDay);
+  var lunch = lunchStartMinutes(all);
+  var opts = all.map(function (b, i) {
+    if (isMinor(b)) return "";
+    if (currentPart !== "whole" && blockPart(b, lunch) !== currentPart) return "";
+    return '<option value="' + i + '">' + esc(b.start + " " + classLabel(b) + " " + (b.subject || "")) + "</option>";
+  }).join("");
   var when = currentDate ? fmtDate(currentDate).replace(/^\w+, /, "").replace(/, \d{4}$/, "") : DAY_SHORT[currentDay];
   $all("[data-backup]").forEach(function (s) { s.innerHTML = '<option value="">Use in a block (' + when + ")…</option>" + opts; });
 }
+
 function bindBackups() {
   $("#backupCards").addEventListener("change", function (e) {
     var s = e.target; if (!s.hasAttribute("data-backup") || s.value === "") return;
@@ -157,6 +164,8 @@ function boot() {
   ensureUpdatedStamp(REPO);
   var m = location.hash.match(/^#share=([A-Za-z0-9_-]+)/);
   if (m) { showReadonly(m[1]); return; }
+  var partQ = (location.search.match(/[?&]part=(whole|am|pm)\b/) || [])[1];
+  if (partQ) { currentPart = partQ; lsSet("lastPart", partQ); }
   var last = lsGet("lastDate", null), start = "";
   if (last && !closedReason(last) && last >= todayIso()) start = last;
   else if (last === null || last) start = SY ? nextSchoolDay(todayIso()) : "";

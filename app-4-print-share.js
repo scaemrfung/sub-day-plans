@@ -8,10 +8,10 @@
 /* ---------- printable / read-only view ---------- */
 var printTimer;
 function renderPrintSoon() { clearTimeout(printTimer); printTimer = setTimeout(renderPrint, 400); }
-function renderPrint() { $("#printView").innerHTML = planHTML(currentDay, dayBlocks(currentDay), plan); }
+function renderPrint() { $("#printView").innerHTML = planHTML(currentDay, visibleBlocks(currentDay), plan, currentPart); }
 
-function planHTML(day, blocks, p) {
-  var title = p.date ? fmtDate(p.date) : DAY_LONG[day] || "Sub plan";
+function planHTML(day, blocks, p, part) {
+  var title = planTitle(day, p.date, part || "whole");
   function box(label, val, cls) { return val ? "<div" + (cls ? ' class="' + cls + '"' : "") + "><b>" + label + "</b><p>" + esc(val) + "</p></div>" : ""; }
   var rows = blocks.map(function (b) {
     var bp = (p.blocks || {})[blockKey(b)] || {};
@@ -61,8 +61,9 @@ var BACKUP_SEGS = [
   { t: " · Grade 1 Music: " }, { t: "Practice studio", url: SITES.studio.url }
 ];
 function slug(s) { return String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); }
-function planModel(day, blocks, p) {
-  var title = p.date ? fmtDate(p.date) : DAY_LONG[day] || "Sub plan";
+function planModel(day, blocks, p, part) {
+  part = part || "whole";
+  var title = planTitle(day, p.date, part);
   var rows = blocks.map(function (b) {
     var bp = (p.blocks || {})[blockKey(b)] || {};
     var time = b.start + "–" + b.end;
@@ -100,7 +101,7 @@ function planModel(day, blocks, p) {
   });
   var who = p.teacher || TEACHER;
   return {
-    fileBase: ["Sub-Plan", slug(who), p.date || "", DAY_LONG[day] || ""].filter(Boolean).join("-"),
+    fileBase: ["Sub-Plan", slug(who), p.date || "", DAY_LONG[day] || "", (part === "am" || part === "pm") ? PART_SHORT[part] : ""].filter(Boolean).join("-"),
     docTitle: "Sub plan · " + title + " · " + who,
     kicker: "Substitute plan · SCA", title: title, teacher: p.teacher || "", sub: p.sub || "",
     duties: p.duties || "",
@@ -110,10 +111,10 @@ function planModel(day, blocks, p) {
     footer: "Sub plan · " + title + " · " + who
   };
 }
-function exportFile(kind, day, blocks, p) {
+function exportFile(kind, day, blocks, p, part) {
   if (!window.SubExport) { toast("Download isn’t ready yet — reload the page and try again"); return; }
   try {
-    var m = planModel(day, blocks, p);
+    var m = planModel(day, blocks, p, part);
     if (kind === "pdf") { var n = window.SubExport.pdf(m); toast("Downloaded " + m.fileBase + ".pdf (" + n + (n === 1 ? " page)" : " pages)")); }
     else { window.SubExport.docx(m); toast("Downloaded " + m.fileBase + ".docx"); }
   } catch (e) { toast("Couldn’t make the file: " + e.message); }
@@ -146,7 +147,7 @@ function decodeShare(s) {
   return p.then(function (b) { return JSON.parse(new TextDecoder().decode(b)); });
 }
 function sharePayload() {
-  var blocks = dayBlocks(currentDay);
+  var blocks = visibleBlocks(currentDay);
   var p = clone(plan), used = {};
   blocks.forEach(function (b) {
     var bp = p.blocks[blockKey(b)];
@@ -158,7 +159,7 @@ function sharePayload() {
   });
   p.blocks = used;
   p.date = currentDate || "";
-  return { v: 1, d: currentDay, s: blocks.map(function (b) { return [b.start, b.end, b.cls || "", b.subject || "", b.room || "", b.type || "class", b.with || "", b.orig || "", b.duty || ""]; }), p: p };
+  return { v: 1, d: currentDay, part: currentPart, s: blocks.map(function (b) { return [b.start, b.end, b.cls || "", b.subject || "", b.room || "", b.type || "class", b.with || "", b.orig || "", b.duty || ""]; }), p: p };
 }
 function openShare() {
   savePlanNow();
@@ -194,10 +195,11 @@ function showReadonly(code) {
     var blocks = data.s.map(function (a) { return { start: a[0], end: a[1], cls: a[2], subject: a[3], room: a[4], type: a[5], with: a[6] || "", orig: a[7] || "", duty: a[8] || "" }; });
     data.p.blocks = data.p.blocks || {};
     fixTeacher(data.p); fixPlanLabels(data.p);
-    $("#printView").innerHTML = planHTML(data.d, blocks, data.p);
-    $("#roPdf").onclick = function () { exportFile("pdf", data.d, blocks, data.p); };
-    $("#roDocx").onclick = function () { exportFile("docx", data.d, blocks, data.p); };
-    document.title = "Sub plan · " + (data.p.date ? fmtDate(data.p.date) : DAY_LONG[data.d] || "") + " · " + TEACHER;
+    var part = data.part || "whole";
+    $("#printView").innerHTML = planHTML(data.d, blocks, data.p, part);
+    $("#roPdf").onclick = function () { exportFile("pdf", data.d, blocks, data.p, part); };
+    $("#roDocx").onclick = function () { exportFile("docx", data.d, blocks, data.p, part); };
+    document.title = "Sub plan · " + planTitle(data.d, data.p.date, part) + " · " + TEACHER;
   }).catch(function () {
     $("#printView").innerHTML = '<h2>This share link is damaged</h2><p>Part of the link may have been cut off when it was sent. Ask for the link again, or ask for a printed copy.</p>';
   });
