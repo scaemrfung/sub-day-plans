@@ -39,7 +39,11 @@ function findLesson(title){
   for(const mo of PE.months){
     for(const L of mo.lessons){
       const t=SYP.fill(String(L.title||"")).replace(/<[^>]+>/g,"").toLowerCase().replace(/[’‘]/g,"'");
-      if(t && (t===want || want.indexOf(t)===0)) return {month:mo.name,w:L.w,c:L.c,title:L.title};
+      // Prefix match only when the heading continues with a subtitle separator
+      // (" — …", " · …"): "Hoop Pass and Chicken Checkers" is its own weekly-plan day,
+      // not the month-page lesson "Hoop Pass".
+      const rest=t && want.indexOf(t)===0 ? want.slice(t.length) : null;
+      if(t && (t===want || (rest && /^\s*(—|–|-|·|:|\()/.test(rest)))) return {month:mo.name,w:L.w,c:L.c,title:L.title};
     }
   }
   return null;
@@ -68,10 +72,20 @@ function parseDays(html, week){
     if(found){ day.month=found.month; day.w=found.w; day.c=found.c; }
     else {
       day.special=true;
-      const purpose=strip((part.match(/<p class="wk-purpose">([\s\S]*?)<\/p>/)||[])[1]||"");
-      const equip=strip((part.match(/<p class="wk-line"><strong>Equipment:<\/strong>\s*([\s\S]*?)<\/p>/)||[])[1]||"");
-      const bands=strip((part.match(/<ul class="wk-bands">([\s\S]*?)<\/ul>/)||[])[1]||"");
-      const game=(part.match(/<span class="wk-slot">Game<\/span><\/div>\s*<p[\s\S]*?<\/p>[\s\S]*?href="((?:new-games|games)\.html#[^"]+)"/)||part.match(/href="((?:new-games|games)\.html#[^"]+)"/)||[])[1];
+      // Days with a warm-up card before the game: describe the card named in the day's
+      // heading (else the first Game card), not the warm-up that happens to come first.
+      const arts=part.match(/<article class="wk-game"[\s\S]*?<\/article>/g)||[];
+      let src=part;
+      if(arts.length>1){
+        const info=arts.map(a=>{const hd=a.match(/<h4>([\s\S]*?)<\/h4>\s*<span class="wk-slot">([^<]*)<\/span>/);return {a,name:hd?strip(hd[1]).toLowerCase():"",slot:hd?hd[2]:""};});
+        const hl=heading.toLowerCase();
+        const pick=info.find(x=>x.name && hl.indexOf(x.name)===0 && /^Game/.test(x.slot)) || info.find(x=>x.name && hl.indexOf(x.name)>=0 && /^Game/.test(x.slot)) || info.find(x=>/^Game/.test(x.slot));
+        if(pick) src=pick.a;
+      }
+      const purpose=strip((src.match(/<p class="wk-purpose">([\s\S]*?)<\/p>/)||[])[1]||"");
+      const equip=strip((src.match(/<p class="wk-line"><strong>Equipment:<\/strong>\s*([\s\S]*?)<\/p>/)||[])[1]||"");
+      const bands=strip((src.match(/<ul class="wk-bands">([\s\S]*?)<\/ul>/)||[])[1]||"");
+      const game=(src!==part ? (src.match(/href="((?:new-games|games|dodgeball)\.html#[^"]+)"/)||[])[1] : null) || (part.match(/<span class="wk-slot">Game<\/span><\/div>\s*<p[\s\S]*?<\/p>[\s\S]*?href="((?:new-games|games)\.html#[^"]+)"/)||part.match(/href="((?:new-games|games)\.html#[^"]+)"/)||[])[1];
       if(purpose) day.purpose=purpose;
       if(equip) day.equipment=equip;
       if(bands) day.bands=bands;
@@ -93,12 +107,18 @@ if(fs.existsSync(SRC+"/pe-playbook/weekly-plans-data.js")){
     // Keep only weeks the weekly plans moved away from the PE school-year calendar
     // (a no-PE week, or a week teaching another lesson set), so every other week
     // keeps auto-filling from the calendar exactly as before.
-    let differs=rec.noPe;
+    let differs=rec.noPe, specialDays=0, lessonDays=0;
     for(const iso in (rec.days||{})){
       const dd=rec.days[iso], pw=SYP.peWeek(iso);
-      if(dd.special||!pw||!pw.month||!pw.days||pw.days.indexOf(iso)<0) continue;
+      // Weekly-plan game days with no month-page lesson link at all.
+      if(dd.special){ if(!dd.href) specialDays++; continue; }
+      lessonDays++;
+      if(!pw||!pw.month||!pw.days||pw.days.indexOf(iso)<0) continue;
       if(dd.month!==pw.planMonth||dd.w!==pw.planW) differs=true;
     }
+    // Every day is its own weekly-plan game day (no month-page lesson at all): the week
+    // teaches its own set, e.g. Big-Group Games Week 15 on Dec 14–18.
+    if(specialDays && !lessonDays) differs=true;
     if(differs) weeklyPlans[p.week]=rec;
   }
 }
